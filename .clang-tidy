@@ -1,0 +1,58 @@
+---
+Checks: >
+  -*,
+  readability-identifier-naming,
+  readability-function-size,
+  readability-magic-numbers,
+  readability-avoid-boolean-parameters,
+  readability-function-cognitive-complexity,
+
+  llvm-header-guard,
+  cppcoreguidelines-macro-usage,
+  google-global-names-in-headers,
+
+  modernize-macro-to-enum,
+  modernize-use-enum-class,
+
+  modernize-use-equals-default,
+  modernize-explicit-constructor,
+  google-explicit-constructor,
+  cppcoreguidelines-special-member-functions,
+  cppcoreguidelines-virtual-class-destructor,
+  cppcoreguidelines-avoid-multiple-inheritance,
+
+  cppcoreguidelines-owning-memory,
+  cppcoreguidelines-avoid-raw-pointer,
+  modernize-use-unique-ptr,
+  modernize-use-nullptr,
+  
+  modernize-use-using,
+  modernize-sizeof-expression,
+  cppcoreguidelines-pro-type-cstyle-cast,
+  
+
+CheckOptions:
+  - key: cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor
+    value: true
+    
+  - key: readability-identifier-naming.ClassCase
+    value: CamelCase
+  - key: readability-identifier-naming.FunctionCase
+    value: camelBack
+  - key: readability-identifier-naming.VariableCase
+    value: camelBack
+  - key: readability-identifier-naming.BooleanCase
+    value: camelBack
+
+  - key: readability-identifier-naming.BooleanPrefix
+    value: is
+  - key: readability-identifier-naming.PrivateMemberPrefix
+    value: _
+  - key: readability-identifier-naming.ProtectedMemberPrefix
+    value: _
+
+
+WarningsAsErrors: ''
+ExtraArgs: ['-std=c++23']
+#AnalyzeTemporaryDtors: true     # Analyzes destructors and lifetime of objects on stack. 
+                                 # Brings significant overhead during analysis.
