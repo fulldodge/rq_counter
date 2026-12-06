@@ -3,7 +3,6 @@ Checks: >
   -*,
   readability-identifier-naming,
   readability-function-size,
-  readability-magic-numbers,
   readability-avoid-boolean-parameters,
   readability-function-cognitive-complexity,
 

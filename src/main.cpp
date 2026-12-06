@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
+#include <iterator>
 #include <mutex>
 #include <print>
 #include <queue>
@@ -59,7 +60,7 @@ int main(int argc, char* argv[]) {
         }
         queCv.notify_one();
     });
-
+    std::vector<KillEvent> allEvents;
     std::size_t totalKills = 0;
 
     while (true) {
@@ -80,6 +81,11 @@ int main(int argc, char* argv[]) {
                          batch.filePath.filename().string(),
                          batch.events.size(),
                          totalKills);
+
+            allEvents.insert(allEvents.end(),
+                             std::make_move_iterator(batch.events.begin()),
+                             std::make_move_iterator(batch.events.end()));
+
             lock.lock();
         }
         if (isWorkerDone) {
@@ -87,6 +93,24 @@ int main(int argc, char* argv[]) {
         }
     }
     worker.join();
-    std::println("Done. Total kills: {}", totalKills);
+
+    auto mobStats = sortByMob(allEvents);
+
+    std::size_t totalKillsAll{0};
+    std::size_t totalExpAll{0};
+
+    for (const auto& ms : mobStats) {
+        totalKillsAll += ms.totalKills;
+        totalExpAll += ms.totalExp;
+        std::println("{:<25} | kills: {:>4} | exp: {}",
+                     ms.mobName,
+                     ms.totalKills,
+                     ms.totalExp);
+    }
+
+    std::println("===");
+    std::println("Total kills: {} | total exp: {}", totalKillsAll, totalExpAll);
     return 0;
 }
+
+// TODO: separete parser and sort.
