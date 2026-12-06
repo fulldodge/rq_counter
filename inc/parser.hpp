@@ -10,12 +10,6 @@
 #include <string_view>
 #include <vector>
 
-enum class SortBy {
-    ExpDesc,
-    KillsDesc,
-    NameAsc
-};
-
 struct LogTimestamp {
     std::uint16_t year{0};
     std::uint8_t month{0};
@@ -29,12 +23,6 @@ struct KillEvent {
     LogTimestamp timestamp{};
     std::string mobName;
     std::uint64_t exp;
-};
-
-struct MobStats {
-    std::string mobName;
-    std::size_t totalKills{0};
-    std::uint64_t totalExp;
 };
 
 constexpr bool operator<(const LogTimestamp& a,
@@ -92,18 +80,3 @@ using ParseFileCallBack =
 void parseLogFileStream(const std::vector<std::filesystem::path>& paths,
                         const ParseFileCallBack& onFileParsed,
                         const std::atomic<bool>* cancelTok = nullptr);
-
-std::vector<KillEvent> filterKillsByRange(const std::vector<KillEvent>& events,
-                                          const LogTimestamp& from,
-                                          const LogTimestamp& to);
-
-void sortKillsByTimestamp(std::vector<KillEvent>& events);
-
-std::vector<KillEvent> filterAndSortKills(const std::vector<KillEvent>& events,
-                                          const LogTimestamp& from,
-                                          const LogTimestamp& to);
-
-std::vector<KillEvent> removeDublicateKills(
-    const std::vector<KillEvent>& events);
-std::vector<MobStats> sortByMob(const std::vector<KillEvent>& events,
-                                SortBy sortBy = SortBy::KillsDesc);

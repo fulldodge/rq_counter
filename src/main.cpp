@@ -1,4 +1,5 @@
 #include "parser.hpp"
+#include "utils.hpp"
 
 #include <condition_variable>
 #include <cstddef>
@@ -94,7 +95,7 @@ int main(int argc, char* argv[]) {
     }
     worker.join();
 
-    auto mobStats = sortByMob(allEvents);
+    auto mobStats = sortByMob(allEvents, SortBy::ExpDesc);
 
     std::size_t totalKillsAll{0};
     std::size_t totalExpAll{0};
