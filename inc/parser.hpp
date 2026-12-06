@@ -1,13 +1,13 @@
 #pragma once
 
-#include <algorithm>
-#include <charconv>
-#include <cstddef>
+#include <atomic>
 #include <cstdint>
+#include <filesystem>
+#include <format>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <vector>
 
 struct LogTimestamp {
@@ -25,7 +25,33 @@ struct KillEvent {
     std::uint64_t exp;
 };
 
+// debug
+template <>
+struct std::formatter<LogTimestamp, char> {
+    constexpr auto parse(std::format_parse_context& ctx) { return ctx.begin(); }
+
+    auto format(const LogTimestamp& ts, std::format_context& ctx) const {
+        return std::format_to(ctx.out(),
+                              "{:02}/{:02} {:02}:{:02}:{:02}",
+                              ts.month,
+                              ts.day,
+                              ts.hour,
+                              ts.minute,
+                              ts.second);
+    }
+};
+
+std::optional<std::string> readFileToString(const std::filesystem::path& path);
 std::vector<KillEvent> parseAllLogKills(std::string_view str);
 std::optional<LogTimestamp> parseTimestamp(std::string_view timestamp);
 std::optional<std::string> extractMobName(std::string_view timestamp);
 std::uint64_t extractExp(std::string_view afterKill);
+
+using ParseFileCallBack =
+    std::function<void(std::size_t fileIndex, std::size_t totalFiles,
+                       const std::filesystem::path& filePath,
+                       std::vector<KillEvent>&& fileEvents)>;
+
+void parseLogFileStream(const std::vector<std::filesystem::path>& paths,
+                        const ParseFileCallBack& onFileParsed,
+                        const std::atomic<bool>* cancelTok = nullptr);

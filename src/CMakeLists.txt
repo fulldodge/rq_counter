@@ -1,4 +1,4 @@
-add_executable(${PROJECT_NAME} fileio.cpp parser.cpp main.cpp)
+add_executable(${PROJECT_NAME} parser.cpp main.cpp)
 
 set(LOG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/exp (2026.12).htm")
 

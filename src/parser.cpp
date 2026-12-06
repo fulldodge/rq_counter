@@ -1,10 +1,45 @@
 #include "parser.hpp"
 
+#include <atomic>
+#include <charconv>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string_view>
+#include <system_error>
+
 namespace {
 constexpr std::string_view kTrOpen = "<TR";
 constexpr std::string_view kTitleAttr = "title='";
 constexpr std::string_view kKillMarker = " погибает.";
+constexpr std::string_view kExpPrefix = "Получено опыта:";
 };  // namespace
+
+namespace fs = std::filesystem;
+
+std::optional<std::string> readFileToString(const fs::path& path) {
+    std::error_code ec;
+    const auto fsize = fs::file_size(path, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+
+    std::ifstream file(path, std::ios::binary);
+    if (!file.is_open()) {
+        return std::nullopt;
+    }
+
+    std::string content;
+    content.resize(static_cast<std::size_t>(fsize));
+
+    if (fsize > 0 &&
+        !file.read(content.data(), static_cast<std::streamsize>(fsize))) {
+        return std::nullopt;
+    }
+
+    return content;
+}
 
 std::vector<KillEvent> parseAllLogKills(std::string_view logContent) {
     std::vector<KillEvent> events;
@@ -117,9 +152,6 @@ std::optional<LogTimestamp> parseTimestamp(std::string_view timestamp) {
     return ts;
 }
 
-// <TR style='color:#4A92D3' valign=top title='12/2 13:17:03'><TD
-// colspan=2>Двухцветный Кожан погибает.
-
 std::optional<std::string> extractMobName(std::string_view rMobName) {
     if (const auto tagPos = rMobName.rfind('<'); tagPos != std::string::npos) {
         rMobName.remove_prefix(tagPos + 1);
@@ -151,8 +183,13 @@ std::optional<std::string> extractMobName(std::string_view rMobName) {
 };
 
 std::uint64_t extractExp(std::string_view afterKill) {
-    const char* ptr = afterKill.data();
-    const char* last = ptr + afterKill.size();
+    const auto pos = afterKill.find(kExpPrefix);
+    if (pos == std::string_view::npos) {
+        return 0;
+    }
+
+    const char* last = afterKill.data() + afterKill.size();
+    const char* ptr = afterKill.data() + pos + kExpPrefix.size();
 
     while (ptr < last && (*ptr < '0' || *ptr > '9')) {
         ++ptr;
@@ -163,11 +200,34 @@ std::uint64_t extractExp(std::string_view afterKill) {
     }
 
     std::uint64_t totalExp{0};
-
     auto [nextPtr, ec] = std::from_chars(ptr, last, totalExp);
     if (ec != std::errc{}) {
         return 0;
     }
 
     return totalExp;
+}
+
+void parseLogFileStream(const std::vector<fs::path>& paths,
+                        const ParseFileCallBack& onFileParsed,
+                        const std::atomic<bool>* cancelTok) {
+    const auto total = paths.size();
+
+    for (size_t i = 0; i < total; ++i) {
+        if (cancelTok && cancelTok->load(std::memory_order_relaxed)) {
+            break;
+        }
+
+        std::vector<KillEvent> fileEvents;
+        std::error_code ec;
+
+        if (fs::exists(paths[i], ec) && fs::is_regular_file(paths[i], ec)) {
+            if (auto content = readFileToString(paths[i])) {
+                fileEvents = parseAllLogKills(*content);
+            }
+        }
+        if (onFileParsed) {
+            onFileParsed(i, total, paths[i], std::move(fileEvents));
+        }
+    }
 }
