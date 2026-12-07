@@ -12,17 +12,19 @@ jobs:
   build-linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config libx11-dev libxrandr-dev \
-            libxi-dev libxcursor-dev libxss-dev libgl1-mesa-dev libwayland-dev wayland-protocols
+            libxi-dev libxcursor-dev libxss-dev libxtst-dev libgl1-mesa-dev \
+            libwayland-dev wayland-protocols
 
       - name: Configure and build with Ninja
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_X11_XSCRNSAVER=OFF
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DSDL_X11_XSCRNSAVER=OFF -DSDL_X11_XTEST=OFF
           ninja -C build
 
       - name: Package Linux archive (binary + object files + assets)
@@ -42,7 +44,7 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Configure and build on Windows
         run: |
