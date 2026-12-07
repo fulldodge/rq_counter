@@ -1,0 +1,66 @@
+name: Build and Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libx11-dev libxrandr-dev \
+            libxi-dev libxcursor-dev libgl1-mesa-dev libwayland-dev wayland-protocols
+
+      - name: Configure and build with Ninja
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          ninja -C build
+
+      - name: Package Linux archive (binary + object files + assets)
+        run: |
+          mkdir -p dist-linux/obj
+          cp build/src/rq_counter dist-linux/rq_counter
+          cp -r assets dist-linux/assets
+          find build/src -name "*.o" -exec cp {} dist-linux/obj/ \;
+          tar -czf rq_counter-linux-x64.tar.gz -C dist-linux .
+
+      - name: Upload Linux release asset
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: rq_counter-linux-x64.tar.gz
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure and build on Windows
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release
+
+      - name: Package Windows archive (.exe + assets)
+        shell: pwsh
+        run: |
+          $out = "dist-windows"
+          New-Item -ItemType Directory -Force -Path "$out/assets" | Out-Null
+          $exe = Get-ChildItem -Path build -Filter "rq_counter.exe" -Recurse | Select-Object -First 1
+          Copy-Item $exe.FullName -Destination "$out/rq_counter.exe"
+          Copy-Item "assets/*" -Destination "$out/assets" -Recurse
+          Compress-Archive -Path "$out/*" -DestinationPath "rq_counter-windows-x64.zip" -Force
+
+      - name: Upload Windows release asset
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: rq_counter-windows-x64.zip
