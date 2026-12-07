@@ -1,117 +1,100 @@
-#include "parser.hpp"
-#include "utils.hpp"
+#include "gui.hpp"
+#include "imgui.h"
+#include "imgui_impl_sdl3.h"
+#include "imgui_impl_sdlrenderer3.h"
 
-#include <condition_variable>
-#include <cstddef>
+#include <SDL3/SDL.h>
+
 #include <cstdio>
 #include <filesystem>
-#include <iterator>
-#include <mutex>
-#include <print>
-#include <queue>
-#include <thread>
+#include <utility>
+#include <vector>
 
-namespace fs = std::filesystem;
+void loadCyrillicFont(float fontSize = 18.0f);
 
-struct ParsedBatch {
-    std::size_t fileIndex{0};
-    std::size_t totalFiles{0};
-    fs::path filePath;
-    std::vector<KillEvent> events;
-};
-
-int main(int argc, char* argv[]) {
-    if (argc < 2) {
-        std::println(stderr, "Usage: {} <file1> [file2] ...", argv[0]);
+int main(int argc, char** argv) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        std::fprintf(stderr, "SDL_Init error: %s\n", SDL_GetError());
         return 1;
     }
-    std::vector<fs::path> paths;
 
-    paths.reserve(static_cast<size_t>(argc - 1));
+    SDL_Window* window =
+        SDL_CreateWindow("RQ Counter",
+                         1100,
+                         700,
+                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    if (!window) {
+        std::fprintf(stderr, "SDL_CreateWindow error: %s\n", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+
+    SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
+    if (!renderer) {
+        std::fprintf(stderr, "SDL_CreateRenderer error: %s\n", SDL_GetError());
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+
+    loadCyrillicFont(18.0f);
+
+    ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
+    ImGui_ImplSDLRenderer3_Init(renderer);
+
+    std::vector<std::filesystem::path> initialPaths;
     for (int i = 1; i < argc; ++i) {
-        paths.emplace_back(argv[i]);
+        initialPaths.emplace_back(argv[i]);
     }
 
-    std::mutex queMut;
-    std::condition_variable queCv;
-    std::queue<ParsedBatch> readyBatches;
+    AppGui app(std::move(initialPaths));
+    bool running = true;
 
-    bool isWorkerDone{false};
-    std::atomic<bool> cancelRequested{false};
-
-    std::thread worker([&]() {
-        parseLogFileStream(
-            paths,
-            [&](std::size_t idx,
-                std::size_t total,
-                const fs::path& p,
-                std::vector<KillEvent>&& fileEvents) {
-                {
-                    std::lock_guard lock(queMut);
-                    readyBatches.push(
-                        ParsedBatch{idx, total, p, std::move(fileEvents)});
-                }
-                queCv.notify_one();
-            },
-            &cancelRequested);
-
-        {
-            std::lock_guard lock(queMut);
-            isWorkerDone = true;
+    while (running) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            ImGui_ImplSDL3_ProcessEvent(&event);
+            if (event.type == SDL_EVENT_QUIT) {
+                running = false;
+            }
+            if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
+                event.window.windowID == SDL_GetWindowID(window)) {
+                running = false;
+            }
+            if (event.type == SDL_EVENT_DROP_FILE &&
+                event.drop.data != nullptr) {
+                std::vector<std::filesystem::path> dropped{event.drop.data};
+                app.setFilePaths(dropped);
+                app.startParsing(dropped);
+            }
         }
-        queCv.notify_one();
-    });
-    std::vector<KillEvent> allEvents;
-    std::size_t totalKills = 0;
 
-    while (true) {
-        std::unique_lock lock(queMut);
+        ImGui_ImplSDLRenderer3_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
+        ImGui::NewFrame();
 
-        queCv.wait(lock,
-                   [&]() { return !readyBatches.empty() || isWorkerDone; });
+        app.renderFrame();
 
-        while (!readyBatches.empty()) {
-            ParsedBatch batch = std::move(readyBatches.front());
-            readyBatches.pop();
-            lock.unlock();
-
-            totalKills += batch.events.size();
-            std::println("[{}/{}] {}: +{} events (total: {})",
-                         batch.fileIndex + 1,
-                         batch.totalFiles,
-                         batch.filePath.filename().string(),
-                         batch.events.size(),
-                         totalKills);
-
-            allEvents.insert(allEvents.end(),
-                             std::make_move_iterator(batch.events.begin()),
-                             std::make_move_iterator(batch.events.end()));
-
-            lock.lock();
-        }
-        if (isWorkerDone) {
-            break;
-        }
-    }
-    worker.join();
-
-    auto mobStats = sortByMob(allEvents, SortBy::ExpDesc);
-
-    std::size_t totalKillsAll{0};
-    std::size_t totalExpAll{0};
-
-    for (const auto& ms : mobStats) {
-        totalKillsAll += ms.totalKills;
-        totalExpAll += ms.totalExp;
-        std::println("{:<25} | kills: {:>4} | exp: {}",
-                     ms.mobName,
-                     ms.totalKills,
-                     ms.totalExp);
+        ImGui::Render();
+        SDL_SetRenderDrawColor(renderer, 25, 25, 30, 255);
+        SDL_RenderClear(renderer);
+        ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
+        SDL_RenderPresent(renderer);
     }
 
-    std::println("===");
-    std::println("Total kills: {} | total exp: {}", totalKillsAll, totalExpAll);
+    ImGui_ImplSDLRenderer3_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext();
+
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
     return 0;
 }
 
-// TODO: separete parser and sort.
+// remove dublicates remove

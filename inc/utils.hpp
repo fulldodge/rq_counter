@@ -5,8 +5,8 @@
 #include <vector>
 
 enum class SortBy {
-    ExpDesc,
     KillsDesc,
+    ExpDesc,
     NameAsc
 };
 
