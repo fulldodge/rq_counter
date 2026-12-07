@@ -141,13 +141,14 @@ void AppGui::renderFrame() {
 
     if (ImGui::BeginTable("MobStatsTable", 4, tableFlags)) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Monster",
+        ImGui::TableSetupColumn("Monster Name",
                                 ImGuiTableColumnFlags_WidthStretch,
                                 0.0f,
                                 static_cast<ImGuiID>(GuiSortColumn::MobName));
         ImGui::TableSetupColumn("Kills",
                                 ImGuiTableColumnFlags_WidthFixed |
-                                    ImGuiTableColumnFlags_DefaultSort,
+                                    ImGuiTableColumnFlags_DefaultSort |
+                                    ImGuiTableColumnFlags_PreferSortDescending,
                                 100.0f,
                                 static_cast<ImGuiID>(GuiSortColumn::Kills));
         ImGui::TableSetupColumn("Total experience",
@@ -299,8 +300,6 @@ void AppGui::rebuildStats() {
 
     for (const auto& ev : _allEvents) {
         if (_useTimeFilter) {
-            // Сравниваем по (месяц, день, час, минута) без жёсткой привязки к
-            // году 2026
             const int evKey =
                 ((ev.timestamp.month * 31 + ev.timestamp.day) * 24 +
                  ev.timestamp.hour) *
@@ -317,8 +316,6 @@ void AppGui::rebuildStats() {
         filtered.push_back(ev);
     }
 
-    // Агрегация по мобам (если в analytics.hpp уже есть функция агрегации —
-    // можно вызвать её)
     _mobStats.clear();
     _totalKills = 0;
     _totalExp = 0;
@@ -351,61 +348,53 @@ void AppGui::sortMobStats() {
         _mobStats.begin(),
         _mobStats.end(),
         [this](const MobStats& a, const MobStats& b) -> bool {
-            auto lessBy = [&](auto valA, auto valB) -> bool {
+            auto compareField = [&](const auto& valA, const auto& valB) -> int {
                 if (valA == valB) {
-                    return false;
+                    return 0;
                 }
-                return _sortAscending ? (valA < valB) : (valA > valB);
+                const bool isLess = valA < valB;
+                if (_sortAscending) {
+                    return isLess ? -1 : 1;
+                }
+                return isLess ? 1 : -1;
             };
 
-            bool cmp = false;
+            int order = 0;
             switch (_sortColumn) {
                 case GuiSortColumn::MobName:
-                    cmp = lessBy(a.mobName, b.mobName);
+                    order = compareField(a.mobName, b.mobName);
+                    if (order == 0) {
+                        order = compareField(a.totalKills, b.totalKills);
+                    }
                     break;
                 case GuiSortColumn::Kills:
-                    cmp = lessBy(a.totalKills, b.totalKills);
+                    order = compareField(a.totalKills, b.totalKills);
+                    if (order == 0) {
+                        order = compareField(a.totalExp, b.totalExp);
+                    }
                     break;
                 case GuiSortColumn::TotalExp:
-                    cmp = lessBy(a.totalExp, b.totalExp);
+                    order = compareField(a.totalExp, b.totalExp);
+                    if (order == 0) {
+                        order = compareField(a.totalKills, b.totalKills);
+                    }
                     break;
                 case GuiSortColumn::AvgExp: {
                     const std::uint64_t avgA =
                         a.totalKills > 0 ? (a.totalExp / a.totalKills) : 0;
                     const std::uint64_t avgB =
                         b.totalKills > 0 ? (b.totalExp / b.totalKills) : 0;
-                    cmp = lessBy(avgA, avgB);
+                    order = compareField(avgA, avgB);
+                    if (order == 0) {
+                        order = compareField(a.totalExp, b.totalExp);
+                    }
                     break;
                 }
             }
 
-            if (cmp) {
-                return true;
+            if (order != 0) {
+                return order < 0;
             }
-
-            switch (_sortColumn) {
-                case GuiSortColumn::MobName:
-                    if (a.mobName != b.mobName)
-                        return false;
-                    return a.totalExp < b.totalExp;
-                case GuiSortColumn::Kills:
-                    if (a.totalKills != b.totalKills)
-                        return false;
-                    return a.mobName < b.mobName;
-                case GuiSortColumn::TotalExp:
-                    if (a.totalExp != b.totalExp)
-                        return false;
-                    return a.mobName < b.mobName;
-                case GuiSortColumn::AvgExp: {
-                    const std::uint64_t avgA =
-                        a.totalKills > 0 ? (a.totalExp / a.totalKills) : 0;
-                    const std::uint64_t avgB =
-                        b.totalKills > 0 ? (b.totalExp / b.totalKills) : 0;
-                    if (avgA != avgB)
-                        return false;
-                    return a.mobName < b.mobName;
-                }
-            }
-            return false;
+            return a.mobName < b.mobName;
         });
 }

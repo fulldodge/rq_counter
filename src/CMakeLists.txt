@@ -15,11 +15,15 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     SDL3::SDL3
 )
 
-set(LOG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/exp (2026.12).htm")
+if(MSVC)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+elseif(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_link_options(${PROJECT_NAME} PRIVATE -static-libgcc -static-libstdc++)
+endif()
 
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${LOG_FILE}"
-            "$<TARGET_FILE_DIR:${PROJECT_NAME}>/exp (2026.12).htm"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/assets"
+            "$<TARGET_FILE_DIR:${PROJECT_NAME}>/assets"
     VERBATIM
 )

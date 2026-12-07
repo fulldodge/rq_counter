@@ -50,7 +50,7 @@ public:
 private:
     void rebuildStats();
 
-    GuiSortColumn _sortColumn{GuiSortColumn::TotalExp};
+    GuiSortColumn _sortColumn{GuiSortColumn::Kills};
     bool _sortAscending{false};
 
     std::vector<fs::path> _filePaths;
