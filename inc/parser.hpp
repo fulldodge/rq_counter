@@ -3,7 +3,6 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
-#include <format>
 #include <functional>
 #include <optional>
 #include <string>
