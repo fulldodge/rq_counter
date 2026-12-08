@@ -46,10 +46,13 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Configure and build on Windows
+      - name: Setup MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure and build with Ninja
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          ninja -C build
 
       - name: Package Windows archive (.exe + assets)
         shell: pwsh

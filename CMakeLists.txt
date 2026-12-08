@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.28)
 
-set(CMAKE_C_COMPILER gcc-14)
-set(CMAKE_CXX_COMPILER g++-14)
+if(UNIX AND NOT APPLE)
+    set(CMAKE_C_COMPILER gcc-14)
+    set(CMAKE_CXX_COMPILER g++-14)
+endif()
 
 project(rq_counter)
 
