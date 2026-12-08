@@ -1,6 +1,5 @@
 add_executable(${PROJECT_NAME}
     parser.cpp
-    utils.cpp
     gui.cpp
     main.cpp
 )

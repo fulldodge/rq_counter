@@ -1,7 +1,6 @@
 #pragma once
 
 #include "parser.hpp"
-#include "utils.hpp"
 
 #include <atomic>
 #include <cstddef>

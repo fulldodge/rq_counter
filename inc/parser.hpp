@@ -25,6 +25,12 @@ struct KillEvent {
     std::uint64_t exp;
 };
 
+struct MobStats {
+    std::string mobName;
+    std::size_t totalKills{0};
+    std::uint64_t totalExp{0};
+};
+
 constexpr bool operator<(const LogTimestamp& a,
                          const LogTimestamp& b) noexcept {
     if (a.year != b.year)
@@ -49,22 +55,6 @@ constexpr bool operator!=(const LogTimestamp& a,
                           const LogTimestamp& b) noexcept {
     return (a < b) || (b < a);
 }
-
-// debug
-template <>
-struct std::formatter<LogTimestamp, char> {
-    constexpr auto parse(std::format_parse_context& ctx) { return ctx.begin(); }
-
-    auto format(const LogTimestamp& ts, std::format_context& ctx) const {
-        return std::format_to(ctx.out(),
-                              "{:02}/{:02} {:02}:{:02}:{:02}",
-                              ts.month,
-                              ts.day,
-                              ts.hour,
-                              ts.minute,
-                              ts.second);
-    }
-};
 
 std::optional<std::string> readFileToString(const std::filesystem::path& path);
 std::vector<KillEvent> parseAllLogKills(std::string_view str);

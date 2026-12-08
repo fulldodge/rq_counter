@@ -74,7 +74,6 @@ int main(int argc, char** argv) {
             }
         }
 
-        ImGui_ImplSDLRenderer3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
 
