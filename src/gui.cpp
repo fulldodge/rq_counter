@@ -2,7 +2,90 @@
 #include "gui.hpp"
 #include "imgui.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <ctime>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+constexpr std::int64_t kFightGapSeconds = 60;
+
+std::string formatFightLabel(const LogTimestamp& ts) {
+    char buf[32]{};
+    std::snprintf(buf,
+                  sizeof(buf),
+                  "%02u/%02u %02u:%02u:%02u",
+                  static_cast<unsigned>(ts.month),
+                  static_cast<unsigned>(ts.day),
+                  static_cast<unsigned>(ts.hour),
+                  static_cast<unsigned>(ts.minute),
+                  static_cast<unsigned>(ts.second));
+    return std::string(buf);
+}
+
+bool isSameCalendarDayAsNow(const LogTimestamp& ts) {
+    const auto now = std::chrono::system_clock::now();
+    const std::time_t tt = std::chrono::system_clock::to_time_t(now);
+    std::tm nowTm{};
+#if defined(_WIN32)
+    localtime_s(&nowTm, &tt);
+#else
+    localtime_r(&tt, &nowTm);
+#endif
+    const int curYear = nowTm.tm_year + 1900;
+    const int curMonth = nowTm.tm_mon + 1;
+    const int curDay = nowTm.tm_mday;
+
+    const int evYear = ts.year > 0 ? static_cast<int>(ts.year) : curYear;
+    return evYear == curYear && static_cast<int>(ts.month) == curMonth &&
+           static_cast<int>(ts.day) == curDay;
+}
+
+DpsFightSummary buildFightSummary(const std::vector<DamageEvent>& hits) {
+    const auto& firstEv = hits.front();
+    const auto& lastEv = hits.back();
+
+    const std::int64_t diffSec = timestampToEpochSeconds(lastEv.timestamp) -
+                                 timestampToEpochSeconds(firstEv.timestamp);
+    const std::uint32_t durationSec =
+        diffSec > 0 ? static_cast<std::uint32_t>(diffSec) : 1U;
+
+    std::uint64_t totalDamage = 0;
+    std::uint64_t maxHit = 0;
+    for (const auto& h : hits) {
+        const std::uint64_t d = h.damage;
+        totalDamage += d;
+        if (d > maxHit) {
+            maxHit = d;
+        }
+    }
+
+    DpsFightSummary summary;
+    summary.timeLabel = formatFightLabel(firstEv.timestamp);
+    summary.totalDamage = totalDamage;
+    summary.durationSec = durationSec;
+    summary.dps = totalDamage / durationSec;
+    summary.maxHit = maxHit;
+    summary.isToday = isSameCalendarDayAsNow(firstEv.timestamp);
+    return summary;
+}
+
+std::vector<DpsFightSummary> collectVisibleFights(const DpsTargetGroup& group,
+                                                  bool todayOnly) {
+    std::vector<DpsFightSummary> out;
+    out.reserve(group.fights.size());
+    for (const auto& f : group.fights) {
+        if (!todayOnly || f.isToday) {
+            out.push_back(f);
+        }
+    }
+    return out;
+}
+}  // namespace
 
 void loadCyrillicFont(float fontSize = 18.0f) {
     ImGuiIO& io = ImGui::GetIO();
@@ -88,13 +171,30 @@ void AppGui::renderFrame() {
     }
 
     ImGui::SameLine();
-    ImGui::Text("Files: %zu / %zu | Events: %zu",
+    ImGui::Text("Files: %zu / %zu | Kills: %zu | Hits: %zu",
                 _filesDone,
                 _filesTotal,
-                _allEvents.size());
+                _allEvents.size(),
+                _allDamageEvents.size());
 
     ImGui::Separator();
 
+    if (ImGui::BeginTabBar("MainTabs")) {
+        if (ImGui::BeginTabItem("Kills & Exp")) {
+            renderKillsTab();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("DPS")) {
+            renderDpsTab();
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+
+    ImGui::End();
+}
+
+void AppGui::renderKillsTab() {
     bool needsRebuild = false;
 
     needsRebuild |= ImGui::Checkbox("Time filter", &_useTimeFilter);
@@ -198,8 +298,150 @@ void AppGui::renderFrame() {
 
         ImGui::EndTable();
     }
+}
 
-    ImGui::End();
+void AppGui::renderDpsTab() {
+    if (ImGui::Checkbox("Today", &_dpsTodayOnly)) {
+        _selectedDpsTargetIdx = 0;
+        _selectedDpsFightIdx = 0;
+    }
+
+    ImGui::SameLine();
+    ImGui::Text("Targets: %zu", _dpsTargets.size());
+    ImGui::Separator();
+
+    std::vector<std::size_t> visibleTargetIndices;
+    visibleTargetIndices.reserve(_dpsTargets.size());
+    for (std::size_t i = 0; i < _dpsTargets.size(); ++i) {
+        const bool hasFight =
+            std::any_of(_dpsTargets[i].fights.begin(),
+                        _dpsTargets[i].fights.end(),
+                        [this](const DpsFightSummary& f) {
+                            return !_dpsTodayOnly || f.isToday;
+                        });
+        if (hasFight) {
+            visibleTargetIndices.push_back(i);
+        }
+    }
+
+    if (visibleTargetIndices.empty()) {
+        ImGui::TextUnformatted(
+            _dpsTodayOnly ? "No damage events found for today."
+                          : "No damage events with damage > 0 loaded.");
+        return;
+    }
+
+    if (_selectedDpsTargetIdx >= _dpsTargets.size() ||
+        std::find(visibleTargetIndices.begin(),
+                  visibleTargetIndices.end(),
+                  _selectedDpsTargetIdx) == visibleTargetIndices.end()) {
+        _selectedDpsTargetIdx = visibleTargetIndices.front();
+        _selectedDpsFightIdx = 0;
+    }
+
+    const float availHeight = ImGui::GetContentRegionAvail().y;
+
+    // targets
+    ImGui::BeginChild("DpsTargetsPane", ImVec2(280.0f, availHeight), true);
+    ImGui::TextUnformatted("Targets");
+    ImGui::Separator();
+    for (std::size_t idx : visibleTargetIndices) {
+        const auto& group = _dpsTargets[idx];
+        const std::size_t fightCount =
+            collectVisibleFights(group, _dpsTodayOnly).size();
+        const bool selected = (idx == _selectedDpsTargetIdx);
+        char itemLabel[256]{};
+        std::snprintf(itemLabel,
+                      sizeof(itemLabel),
+                      "%s (%zu)##target_%zu",
+                      group.targetName.c_str(),
+                      fightCount,
+                      idx);
+        if (ImGui::Selectable(itemLabel, selected)) {
+            _selectedDpsTargetIdx = idx;
+            _selectedDpsFightIdx = 0;
+        }
+    }
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+
+    // selected target fights
+    const auto& curGroup = _dpsTargets[_selectedDpsTargetIdx];
+    const auto curFights = collectVisibleFights(curGroup, _dpsTodayOnly);
+
+    if (_selectedDpsFightIdx >= curFights.size()) {
+        _selectedDpsFightIdx = 0;
+    }
+
+    ImGui::BeginChild("DpsFightsPane", ImVec2(260.0f, availHeight), true);
+    ImGui::Text("Fights: %s", curGroup.targetName.c_str());
+    ImGui::Separator();
+    for (std::size_t fIdx = 0; fIdx < curFights.size(); ++fIdx) {
+        const auto& f = curFights[fIdx];
+        const bool selected = (fIdx == _selectedDpsFightIdx);
+        char fightRow[128]{};
+        std::snprintf(fightRow,
+                      sizeof(fightRow),
+                      "%s (%llu DPS)##fight_%zu",
+                      f.timeLabel.c_str(),
+                      static_cast<unsigned long long>(f.dps),
+                      fIdx);
+        if (ImGui::Selectable(fightRow, selected)) {
+            _selectedDpsFightIdx = fIdx;
+        }
+    }
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+
+    // selected fight metrics
+    ImGui::BeginChild("DpsMetricsPane", ImVec2(0.0f, availHeight), true);
+    if (!curFights.empty() && _selectedDpsFightIdx < curFights.size()) {
+        const auto& fight = curFights[_selectedDpsFightIdx];
+        ImGui::Text("Target: %s", curGroup.targetName.c_str());
+        ImGui::Text("Start time: %s", fight.timeLabel.c_str());
+        ImGui::Separator();
+
+        if (ImGui::BeginTable(
+                "FightMetricsTable",
+                2,
+                ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn(
+                "Metric", ImGuiTableColumnFlags_WidthFixed, 180.0f);
+            ImGui::TableSetupColumn("Value",
+                                    ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableHeadersRow();
+
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted("Total damage");
+            ImGui::TableSetColumnIndex(1);
+            ImGui::Text("%llu",
+                        static_cast<unsigned long long>(fight.totalDamage));
+
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted("DPS");
+            ImGui::TableSetColumnIndex(1);
+            ImGui::Text("%llu", static_cast<unsigned long long>(fight.dps));
+
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted("Duration (sec)");
+            ImGui::TableSetColumnIndex(1);
+            ImGui::Text("%u", static_cast<unsigned>(fight.durationSec));
+
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted("Max hit");
+            ImGui::TableSetColumnIndex(1);
+            ImGui::Text("%llu", static_cast<unsigned long long>(fight.maxHit));
+
+            ImGui::EndTable();
+        }
+    }
+    ImGui::EndChild();
 }
 
 AppGui::AppGui(std::vector<std::filesystem::path> initialPaths) :
@@ -229,7 +471,7 @@ void AppGui::setFilePaths(const std::vector<std::filesystem::path>& paths) {
 
 void AppGui::cancelParsing() { _cancelRequested.store(true); }
 
-void AppGui::startParsing(const std::vector<std::filesystem::path>& paths) {
+void AppGui::startParsing(const std::vector<fs::path>& paths) {
     cancelParsing();
     if (_workerThread.joinable()) {
         _workerThread.join();
@@ -242,7 +484,11 @@ void AppGui::startParsing(const std::vector<std::filesystem::path>& paths) {
     }
 
     _allEvents.clear();
+    _allDamageEvents.clear();
     _mobStats.clear();
+    _dpsTargets.clear();
+    _selectedDpsTargetIdx = 0;
+    _selectedDpsFightIdx = 0;
     _totalKills = 0;
     _totalExp = 0;
     _filesDone = 0;
@@ -251,13 +497,18 @@ void AppGui::startParsing(const std::vector<std::filesystem::path>& paths) {
     _isParsing.store(true);
 
     _workerThread = std::thread([this, paths]() {
-        parseLogFileStream(
+        parseLogFileStreamFull(
             paths,
             [this](std::size_t idx,
                    std::size_t total,
                    const std::filesystem::path& p,
-                   std::vector<KillEvent>&& events) {
-                ParsedBatch batch{idx, total, p, std::move(events)};
+                   std::vector<KillEvent>&& killEvents,
+                   std::vector<DamageEvent>&& damageEvents) {
+                ParsedBatch batch{idx,
+                                  total,
+                                  p,
+                                  std::move(killEvents),
+                                  std::move(damageEvents)};
                 std::lock_guard lock(_queMut);
                 _batchQueue.push(std::move(batch));
             },
@@ -287,16 +538,29 @@ void AppGui::pollWorkerBatches() {
                               std::make_move_iterator(batch.events.end()));
             anyAdded = true;
         }
+        if (!batch.damageEvents.empty()) {
+            _allDamageEvents.insert(
+                _allDamageEvents.end(),
+                std::make_move_iterator(batch.damageEvents.begin()),
+                std::make_move_iterator(batch.damageEvents.end()));
+            anyAdded = true;
+        }
     }
 
     if (anyAdded) {
         rebuildStats();
+        rebuildDpsStats();
     }
 }
 
 void AppGui::rebuildStats() {
-    std::vector<KillEvent> filtered;
-    filtered.reserve(_allEvents.size());
+    _mobStats.clear();
+    _totalKills = 0;
+    _totalExp = 0;
+
+    const int fromKey =
+        ((_fromMonth * 31 + _fromDay) * 24 + _fromHour) * 60 + _fromMin;
+    const int toKey = ((_toMonth * 31 + _toDay) * 24 + _toHour) * 60 + _toMin;
 
     for (const auto& ev : _allEvents) {
         if (_useTimeFilter) {
@@ -305,38 +569,79 @@ void AppGui::rebuildStats() {
                  ev.timestamp.hour) *
                     60 +
                 ev.timestamp.minute;
-            const int fromKey =
-                ((_fromMonth * 31 + _fromDay) * 24 + _fromHour) * 60 + _fromMin;
-            const int toKey =
-                ((_toMonth * 31 + _toDay) * 24 + _toHour) * 60 + _toMin;
             if (evKey < fromKey || evKey > toKey) {
                 continue;
             }
         }
-        filtered.push_back(ev);
-    }
 
-    _mobStats.clear();
-    _totalKills = 0;
-    _totalExp = 0;
-
-    for (const auto& ev : filtered) {
         auto it = std::find_if(
             _mobStats.begin(), _mobStats.end(), [&](const MobStats& s) {
                 return s.mobName == ev.mobName;
             });
         if (it == _mobStats.end()) {
-            _mobStats.push_back(
-                MobStats{ev.mobName, 1, static_cast<std::uint64_t>(ev.exp)});
+            _mobStats.push_back(MobStats{ev.mobName, 1, ev.exp});
         } else {
             it->totalKills += 1;
-            it->totalExp += static_cast<std::uint64_t>(ev.exp);
+            it->totalExp += ev.exp;
         }
         _totalKills += 1;
-        _totalExp += static_cast<std::uint64_t>(ev.exp);
+        _totalExp += ev.exp;
     }
 
     sortMobStats();
+}
+
+void AppGui::rebuildDpsStats() {
+    std::map<std::string, std::vector<DamageEvent>> byTarget;
+    for (const auto& ev : _allDamageEvents) {
+        if (ev.damage == 0 || ev.targetName.empty()) {
+            continue;
+        }
+        byTarget[ev.targetName].push_back(ev);
+    }
+
+    std::vector<DpsTargetGroup> groups;
+    groups.reserve(byTarget.size());
+
+    for (auto& [targetName, hits] : byTarget) {
+        std::stable_sort(hits.begin(),
+                         hits.end(),
+                         [](const DamageEvent& a, const DamageEvent& b) {
+                             return a.timestamp < b.timestamp;
+                         });
+
+        DpsTargetGroup group;
+        group.targetName = targetName;
+
+        std::vector<DamageEvent> currentFight;
+        std::int64_t prevSec = 0;
+
+        for (const auto& h : hits) {
+            const std::int64_t hSec = timestampToEpochSeconds(h.timestamp);
+            if (currentFight.empty()) {
+                currentFight.push_back(h);
+                prevSec = hSec;
+            } else if ((hSec - prevSec) > kFightGapSeconds) {
+                group.fights.push_back(buildFightSummary(currentFight));
+                currentFight.clear();
+                currentFight.push_back(h);
+                prevSec = hSec;
+            } else {
+                currentFight.push_back(h);
+                prevSec = hSec;
+            }
+        }
+
+        if (!currentFight.empty()) {
+            group.fights.push_back(buildFightSummary(currentFight));
+        }
+
+        if (!group.fights.empty()) {
+            groups.push_back(std::move(group));
+        }
+    }
+
+    _dpsTargets = std::move(groups);
 }
 
 void AppGui::sortMobStats() {
