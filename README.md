@@ -1,18 +1,25 @@
-# Royal Quest Log Monster Kill Counter
+# Royal Quest Log Counter
 
-A utility for parsing `.htm` combat logs from **Royal Quest**.  
-
-*At this stage, it counts only monster kills from the logs.*
+A utility for parsing `.htm` combat logs from Royal Quest with kill/experience statistics and damage/DPS analysis.
 
 ## Features
-- Load one or multiple `.htm` Royal Quest log files.
-- Handle truncated/unfinished tags at the end of a file.
-- Count monster kills.
-- Filter results by time.
-- Kills can be sorted by the number of kills, experience points, and experience points per monster.
+
+- Load one or multiple `.htm` Royal Quest log files via the file dialog, path input, CLI arguments, or drag-and-drop.
+- Handle truncated or unfinished tags at the end of a file.
+- **Kills & Exp tab:**
+  - Count monster kills and total experience points.
+  - Filter results by time (`From` / `Until`).
+  - Sort by monster name, number of kills, total experience, and experience per monster.
+- **DPS tab:**
+  - Parse damage events (`Цель:`) and group hits by target.
+  - Split attacks into separate fights on gaps longer than 60 seconds.
+  - View total damage, DPS, fight duration (seconds), and max hit per fight.
+  - Filter fights to **Today** using the system date.
 
 ## Getting Started
-Open the `log.htm` file(s) in the application, or drag and drop the log files into the application window. 
+
+- Pass `.htm` file paths as command-line arguments, enter a path and click **Analyze**, use **Browse...**, or drag and drop log files into the application window.
 
 ## Roadmap
-- Damage and DPS calculation per selected target.
+
+- English combat log support alongside Russian logs.
