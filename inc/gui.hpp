@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <mutex>
 #include <queue>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -16,6 +17,21 @@ struct ParsedBatch {
     std::size_t totalFiles{0};
     std::filesystem::path filePath;
     std::vector<KillEvent> events;
+    std::vector<DamageEvent> damageEvents;
+};
+
+struct DpsFightSummary {
+    std::string timeLabel;
+    std::uint64_t totalDamage{0};
+    std::uint32_t durationSec{1};
+    std::uint64_t dps{0};
+    std::uint64_t maxHit{0};
+    bool isToday{false};
+};
+
+struct DpsTargetGroup {
+    std::string targetName;
+    std::vector<DpsFightSummary> fights;
 };
 
 enum class GuiSortColumn {
@@ -47,7 +63,10 @@ public:
     void sortMobStats();
 
 private:
+    void renderKillsTab();
+    void renderDpsTab();
     void rebuildStats();
+    void rebuildDpsStats();
 
     GuiSortColumn _sortColumn{GuiSortColumn::Kills};
     bool _sortAscending{false};
@@ -59,10 +78,18 @@ private:
     int _fromMonth{12}, _fromDay{3}, _fromHour{0}, _fromMin{0};
     int _toMonth{12}, _toDay{3}, _toHour{23}, _toMin{59};
 
+    // exp
     std::vector<KillEvent> _allEvents;
     std::vector<MobStats> _mobStats;
     std::size_t _totalKills{0};
     std::uint64_t _totalExp{0};
+
+    // dps
+    std::vector<DamageEvent> _allDamageEvents;
+    std::vector<DpsTargetGroup> _dpsTargets;
+    bool _dpsTodayOnly{false};
+    std::size_t _selectedDpsTargetIdx{0};
+    std::size_t _selectedDpsFightIdx{0};
 
     std::atomic<bool> _isParsing{false};
     std::atomic<bool> _cancelRequested{false};

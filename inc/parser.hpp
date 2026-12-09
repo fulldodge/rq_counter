@@ -16,12 +16,20 @@ struct LogTimestamp {
     std::uint8_t hour{0};
     std::uint8_t minute{0};
     std::uint8_t second{0};
+
+    friend auto operator<=>(const LogTimestamp&, const LogTimestamp&) = default;
 };
 
 struct KillEvent {
     LogTimestamp timestamp{};
     std::string mobName;
-    std::uint64_t exp;
+    std::uint32_t exp{0};
+};
+
+struct DamageEvent {
+    LogTimestamp timestamp{};
+    std::string targetName;
+    std::uint32_t damage{0};
 };
 
 struct MobStats {
@@ -30,42 +38,35 @@ struct MobStats {
     std::uint64_t totalExp{0};
 };
 
-constexpr bool operator<(const LogTimestamp& a,
-                         const LogTimestamp& b) noexcept {
-    if (a.year != b.year)
-        return a.year < b.year;
-    if (a.month != b.month)
-        return a.month < b.month;
-    if (a.day != b.day)
-        return a.day < b.day;
-    if (a.hour != b.hour)
-        return a.hour < b.hour;
-    if (a.minute != b.minute)
-        return a.minute < b.minute;
-    return a.second < b.second;
-}
-
-constexpr bool operator<=(const LogTimestamp& a,
-                          const LogTimestamp& b) noexcept {
-    return !(b < a);
-}
-
-constexpr bool operator!=(const LogTimestamp& a,
-                          const LogTimestamp& b) noexcept {
-    return (a < b) || (b < a);
-}
+std::uint16_t currentSystemYear();
+std::uint16_t inferYearFromPath(const std::filesystem::path& path);
+std::int64_t timestampToEpochSeconds(const LogTimestamp& ts);
 
 std::optional<std::string> readFileToString(const std::filesystem::path& path);
-std::vector<KillEvent> parseAllLogKills(std::string_view str);
-std::optional<LogTimestamp> parseTimestamp(std::string_view timestamp);
-std::optional<std::string> extractMobName(std::string_view timestamp);
-std::uint64_t extractExp(std::string_view afterKill);
+std::vector<KillEvent> parseAllLogKills(std::string_view logContent,
+                                        std::uint16_t baseYear = 0);
+std::vector<DamageEvent> parseAllLogDamage(std::string_view logContent,
+                                           std::uint16_t baseYear = 0);
+std::optional<LogTimestamp> parseTimestamp(std::string_view timestamp,
+                                           std::uint16_t baseYear = 0);
+std::optional<std::string> extractMobName(std::string_view rMobName);
+std::optional<std::string> extractDamageTarget(std::string_view afterDamageNum);
+std::uint32_t extractExp(std::string_view afterKill);
 
 using ParseFileCallBack =
     std::function<void(std::size_t fileIndex, std::size_t totalFiles,
                        const std::filesystem::path& filePath,
-                       std::vector<KillEvent>&& fileEvents)>;
+                       std::vector<KillEvent>&& killEvents)>;
+
+using ParseFullFileCallBack = std::function<void(
+    std::size_t fileIndex, std::size_t totalFiles,
+    const std::filesystem::path& filePath, std::vector<KillEvent>&& killEvents,
+    std::vector<DamageEvent>&& damageEvents)>;
 
 void parseLogFileStream(const std::vector<std::filesystem::path>& paths,
                         const ParseFileCallBack& onFileParsed,
                         const std::atomic<bool>* cancelTok = nullptr);
+
+void parseLogFileStreamFull(const std::vector<std::filesystem::path>& paths,
+                            const ParseFullFileCallBack& onFileParsed,
+                            const std::atomic<bool>* cancelTok = nullptr);

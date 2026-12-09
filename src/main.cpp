@@ -54,9 +54,11 @@ int main(int argc, char** argv) {
     }
 
     AppGui app(std::move(initialPaths));
+    std::vector<std::filesystem::path> droppedBatch;
     bool running = true;
 
     while (running) {
+        droppedBatch.clear();
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
@@ -69,10 +71,13 @@ int main(int argc, char** argv) {
             }
             if (event.type == SDL_EVENT_DROP_FILE &&
                 event.drop.data != nullptr) {
-                std::vector<std::filesystem::path> dropped{event.drop.data};
-                app.setFilePaths(dropped);
-                app.startParsing(dropped);
+                droppedBatch.emplace_back(event.drop.data);
             }
+        }
+
+        if (!droppedBatch.empty()) {
+            app.setFilePaths(droppedBatch);
+            app.startParsing(droppedBatch);
         }
 
         ImGui_ImplSDL3_NewFrame();
@@ -96,5 +101,3 @@ int main(int argc, char** argv) {
     SDL_Quit();
     return 0;
 }
-
-// remove dublicates remove
