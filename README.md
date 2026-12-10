@@ -11,7 +11,7 @@ A utility for parsing `.htm` combat logs from Royal Quest with kill/experience s
   - Filter results by time (`From` / `Until`).
   - Sort by monster name, number of kills, total experience, and experience per monster.
 - **DPS tab:**
-  - Parse damage events (`Цель:`) and group hits by target.
+  - Parse damage events and group hits by target.
   - Split attacks into separate fights on gaps longer than 15 seconds.
   - View total damage, DPS, fight duration (seconds), and max hit per fight.
   - Filter fights to **Today** using the system date.
