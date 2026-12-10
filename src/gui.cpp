@@ -12,7 +12,7 @@
 #include <vector>
 
 namespace {
-constexpr std::int64_t kFightGapSeconds = 60;
+constexpr std::int64_t kFightGapSeconds = 15;
 
 std::string formatFightLabel(const LogTimestamp& ts) {
     char buf[32]{};
