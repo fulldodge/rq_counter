@@ -270,10 +270,11 @@ void AppGui::renderKillsTab() {
                     (spec.SortDirection == ImGuiSortDirection_Ascending);
 
                 if (nextColumn != _sortColumn ||
-                    nextAscending != _sortAscending) {
+                    nextAscending != _sortAscending || sortSpecs->SpecsDirty) {
                     _sortColumn = nextColumn;
                     _sortAscending = nextAscending;
                     sortMobStats();
+                    sortSpecs->SpecsDirty = false;
                 }
             }
         }
@@ -291,9 +292,14 @@ void AppGui::renderKillsTab() {
             ImGui::Text("%llu", static_cast<unsigned long long>(m.totalExp));
 
             ImGui::TableSetColumnIndex(3);
-            const std::uint64_t avgExp =
-                m.totalKills > 0 ? (m.totalExp / m.totalKills) : 0;
-            ImGui::Text("%llu", static_cast<unsigned long long>(avgExp));
+            if (m.totalKills > 0 && m.totalExp > 0 &&
+                m.totalExp < m.totalKills) {
+                ImGui::TextUnformatted("< 1");
+            } else {
+                const std::uint64_t avgExp =
+                    m.totalKills > 0 ? (m.totalExp / m.totalKills) : 0;
+                ImGui::Text("%llu", static_cast<unsigned long long>(avgExp));
+            }
         }
 
         ImGui::EndTable();
