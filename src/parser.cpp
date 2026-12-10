@@ -20,10 +20,63 @@ namespace {
 constexpr std::string_view kTrOpen = "<TR";
 constexpr std::string_view kTitleAttr = "title='";
 
-constexpr std::string_view kKillMarkerRu = " погибает.";
-constexpr std::string_view kExpPrefixRu = "Получено опыта:";
-constexpr std::string_view kDamageMarkerRu = " нанесли ";
-constexpr std::string_view kTargetMarkerRu = "Цель:";
+constexpr std::string_view kKillMarkers[] = {" погибает.", " dies."};
+constexpr std::string_view kExpPrefixes[] = {"Получено опыта:",
+                                             "Experience obtained:"};
+constexpr std::string_view kDamageMarkers[] = {" нанесли ", " dealt "};
+constexpr std::string_view kTargetMarkers[] = {"Цель:", "Target:"};
+
+template <std::size_t N>
+std::optional<std::pair<std::size_t, std::string_view>> findMarker(
+    std::string_view text, const std::string_view (&markers)[N],
+    std::size_t fromPos = 0) noexcept {
+    for (std::string_view marker : markers) {
+        const std::size_t pos = text.find(marker, fromPos);
+        if (pos != std::string_view::npos) {
+            return std::pair<std::size_t, std::string_view>{pos, marker};
+        }
+    }
+    return std::nullopt;
+}
+
+bool extractRecordTimestamp(std::string_view logContent, std::size_t& pos,
+                            std::string_view& record, std::size_t& afterDatePos,
+                            LogTimestamp& outTs) {
+    while (true) {
+        const auto trPos = logContent.find(kTrOpen, pos);
+        if (trPos == std::string_view::npos) {
+            return false;
+        }
+        const auto nextTrPos = logContent.find(kTrOpen, trPos + kTrOpen.size());
+        const auto recordEnd = (nextTrPos == std::string_view::npos)
+                                   ? logContent.size()
+                                   : nextTrPos;
+
+        record = logContent.substr(trPos, recordEnd - trPos);
+        pos = recordEnd;
+
+        const auto keyPos = record.find(kTitleAttr);
+        if (keyPos == std::string_view::npos) {
+            continue;
+        }
+
+        const std::size_t startDate = keyPos + kTitleAttr.size();
+        const auto endDate = record.find('\'', startDate);
+        if (endDate == std::string_view::npos) {
+            continue;
+        }
+
+        auto ts =
+            parseTimestamp(record.substr(startDate, endDate - startDate), 0);
+        if (!ts) {
+            continue;
+        }
+
+        outTs = *ts;
+        afterDatePos = endDate + 1;
+        return true;
+    }
+}
 
 void applyYearRollover(std::vector<LogTimestamp*>& timestamps,
                        std::uint16_t fallbackYear) {
@@ -206,15 +259,16 @@ std::optional<std::string> extractMobName(std::string_view rMobName) {
 
 std::optional<std::string> extractDamageTarget(
     std::string_view afterDamageNum) {
-    auto targetPos = afterDamageNum.find(kTargetMarkerRu);
-    if (targetPos == std::string_view::npos) {
-        targetPos = afterDamageNum.find("Цель;");
-    }
-    if (targetPos == std::string_view::npos) {
+    const auto found = findMarker(afterDamageNum, kTargetMarkers);
+    if (!found) {
         return std::nullopt;
     }
 
-    const std::size_t nameStart = targetPos + kTargetMarkerRu.size();
+    const std::size_t nameStart = found->first + found->second.size();
+    if (nameStart >= afterDamageNum.size()) {
+        return std::nullopt;
+    }
+
     std::string_view rawTarget = afterDamageNum.substr(nameStart);
     if (const auto tagEnd = rawTarget.find('<');
         tagEnd != std::string_view::npos) {
@@ -225,18 +279,17 @@ std::optional<std::string> extractDamageTarget(
 }
 
 std::uint32_t extractExp(std::string_view afterKill) {
-    const auto pos = afterKill.find(kExpPrefixRu);
-    if (pos == std::string_view::npos) {
+    const auto found = findMarker(afterKill, kExpPrefixes);
+    if (!found) {
         return 0;
     }
 
     const char* last = afterKill.data() + afterKill.size();
-    const char* ptr = afterKill.data() + pos + kExpPrefixRu.size();
+    const char* ptr = afterKill.data() + found->first + found->second.size();
 
     while (ptr < last && (*ptr < '0' || *ptr > '9')) {
         ++ptr;
     }
-
     if (ptr == last) {
         return 0;
     }
@@ -246,9 +299,9 @@ std::uint32_t extractExp(std::string_view afterKill) {
     if (ec != std::errc{}) {
         return 0;
     }
-
-    if (expVal > std::numeric_limits<std::uint32_t>::max()) {
-        return std::numeric_limits<std::uint32_t>::max();
+    // just to prevent crash
+    if (expVal > (std::numeric_limits<std::uint32_t>::max)()) {
+        return (std::numeric_limits<std::uint32_t>::max)();
     }
     return static_cast<std::uint32_t>(expVal);
 }
@@ -259,56 +312,30 @@ std::vector<KillEvent> parseAllLogKills(std::string_view logContent,
     std::vector<LogTimestamp*> tsOrder;
     std::size_t pos = 0;
 
-    while (true) {
-        const auto trPos = logContent.find(kTrOpen, pos);
-        if (trPos == std::string_view::npos) {
-            break;
-        }
-        const auto nextTrPos = logContent.find(kTrOpen, trPos + kTrOpen.size());
-        const auto recordEnd = (nextTrPos == std::string_view::npos)
-                                   ? logContent.size()
-                                   : nextTrPos;
+    std::string_view record;
+    std::size_t afterDatePos = 0;
+    LogTimestamp ts{};
 
-        const std::string_view record =
-            logContent.substr(trPos, recordEnd - trPos);
-        pos = recordEnd;
-
-        const auto keyPos = record.find(kTitleAttr);
-        if (keyPos == std::string_view::npos) {
+    while (extractRecordTimestamp(logContent, pos, record, afterDatePos, ts)) {
+        const auto found = findMarker(record, kKillMarkers, afterDatePos);
+        if (!found) {
             continue;
         }
 
-        const std::size_t startDate = keyPos + kTitleAttr.size();
-        const auto endDate = record.find('\'', startDate);
-        if (endDate == std::string_view::npos) {
-            continue;
-        }
-
-        const std::string_view rTimestamp =
-            record.substr(startDate, endDate - startDate);
-        auto ts = parseTimestamp(rTimestamp, 0);
-        if (!ts) {
-            continue;
-        }
-
-        const auto killPos = record.find(kKillMarkerRu, endDate);
-        if (killPos == std::string_view::npos) {
-            continue;
-        }
-
+        const auto [killPos, usedMarker] = *found;
         const auto nameStart = record.rfind('>', killPos);
-        if (nameStart == std::string_view::npos || nameStart + 1 > killPos) {
+        if (nameStart == std::string_view::npos || nameStart + 1 >= killPos) {
             continue;
         }
+
         const std::string_view rMobName =
             record.substr(nameStart + 1, killPos - (nameStart + 1));
-
         if (auto localMobName = extractMobName(rMobName)) {
             KillEvent event;
-            event.timestamp = *ts;
+            event.timestamp = ts;
             event.mobName = std::move(*localMobName);
 
-            const auto pKillStart = killPos + kKillMarkerRu.size();
+            const auto pKillStart = killPos + usedMarker.size();
             const std::string_view afterKill =
                 (pKillStart < record.size() ? record.substr(pKillStart)
                                             : std::string_view{});
@@ -332,45 +359,19 @@ std::vector<DamageEvent> parseAllLogDamage(std::string_view logContent,
     std::vector<LogTimestamp*> tsOrder;
     std::size_t pos = 0;
 
-    while (true) {
-        const auto trPos = logContent.find(kTrOpen, pos);
-        if (trPos == std::string_view::npos) {
-            break;
-        }
-        const auto nextTrPos = logContent.find(kTrOpen, trPos + kTrOpen.size());
-        const auto recordEnd = (nextTrPos == std::string_view::npos)
-                                   ? logContent.size()
-                                   : nextTrPos;
+    std::string_view record;
+    std::size_t afterDatePos = 0;
+    LogTimestamp ts{};
 
-        const std::string_view record =
-            logContent.substr(trPos, recordEnd - trPos);
-        pos = recordEnd;
-
-        const auto keyPos = record.find(kTitleAttr);
-        if (keyPos == std::string_view::npos) {
+    while (extractRecordTimestamp(logContent, pos, record, afterDatePos, ts)) {
+        const auto found = findMarker(record, kDamageMarkers, afterDatePos);
+        if (!found) {
             continue;
         }
 
-        const std::size_t startDate = keyPos + kTitleAttr.size();
-        const auto endDate = record.find('\'', startDate);
-        if (endDate == std::string_view::npos) {
-            continue;
-        }
-
-        const std::string_view rTimestamp =
-            record.substr(startDate, endDate - startDate);
-        auto ts = parseTimestamp(rTimestamp, 0);
-        if (!ts) {
-            continue;
-        }
-
-        const auto dmgPos = record.find(kDamageMarkerRu, endDate);
-        if (dmgPos == std::string_view::npos) {
-            continue;
-        }
-
+        const auto [dmgPos, usedMarker] = *found;
         const char* last = record.data() + record.size();
-        const char* ptr = record.data() + dmgPos + kDamageMarkerRu.size();
+        const char* ptr = record.data() + dmgPos + usedMarker.size();
         while (ptr < last && (*ptr < '0' || *ptr > '9')) {
             ++ptr;
         }
@@ -392,10 +393,10 @@ std::vector<DamageEvent> parseAllLogDamage(std::string_view logContent,
         }
 
         DamageEvent ev;
-        ev.timestamp = *ts;
+        ev.timestamp = ts;
         ev.targetName = std::move(*cleanedTarget);
-        ev.damage = rawDmg > std::numeric_limits<std::uint32_t>::max()
-                        ? std::numeric_limits<std::uint32_t>::max()
+        ev.damage = rawDmg > (std::numeric_limits<std::uint32_t>::max)()
+                        ? (std::numeric_limits<std::uint32_t>::max)()
                         : static_cast<std::uint32_t>(rawDmg);
         events.push_back(std::move(ev));
     }
