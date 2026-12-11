@@ -20,7 +20,3 @@ A utility for parsing `.htm` combat logs from Royal Quest with kill/experience s
 ## Getting Started
 
 - Pass `.htm` file paths as command-line arguments, enter a path and click **Analyze**, use **Browse...**, or drag and drop log files into the application window.
-
-## Roadmap
-
-- English combat log support alongside Russian logs.
