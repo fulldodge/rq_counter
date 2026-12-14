@@ -13,6 +13,38 @@
 
 void loadCyrillicFont(float fontSize = 18.0f);
 
+namespace {
+bool handleEvent(const SDL_Event& event, SDL_Window* window, bool& running,
+                 std::vector<std::filesystem::path>& droppedBatch) {
+    ImGui_ImplSDL3_ProcessEvent(&event);
+
+    if (event.type == SDL_EVENT_QUIT) {
+        running = false;
+        return true;
+    }
+    if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
+        event.window.windowID == SDL_GetWindowID(window)) {
+        running = false;
+        return true;
+    }
+    if (event.type == SDL_EVENT_DROP_FILE && event.drop.data != nullptr) {
+        droppedBatch.emplace_back(event.drop.data);
+        return true;
+    }
+    return event.type == SDL_EVENT_MOUSE_MOTION ||
+           event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+           event.type == SDL_EVENT_MOUSE_BUTTON_UP ||
+           event.type == SDL_EVENT_MOUSE_WHEEL ||
+           event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP ||
+           event.type == SDL_EVENT_TEXT_INPUT ||
+           event.type == SDL_EVENT_WINDOW_EXPOSED ||
+           event.type == SDL_EVENT_WINDOW_RESIZED ||
+           event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
+           event.type == SDL_EVENT_WINDOW_FOCUS_GAINED ||
+           event.type == SDL_EVENT_WINDOW_FOCUS_LOST;
+}
+}  // namespace
+
 int main(int argc, char** argv) {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::fprintf(stderr, "SDL_Init error: %s\n", SDL_GetError());
@@ -49,6 +81,7 @@ int main(int argc, char** argv) {
     ImGui_ImplSDLRenderer3_Init(renderer);
 
     std::vector<std::filesystem::path> initialPaths;
+    initialPaths.reserve(argc > 1 ? static_cast<std::size_t>(argc - 1) : 0);
     for (int i = 1; i < argc; ++i) {
         initialPaths.emplace_back(argv[i]);
     }
@@ -56,29 +89,43 @@ int main(int argc, char** argv) {
     AppGui app(std::move(initialPaths));
     std::vector<std::filesystem::path> droppedBatch;
     bool running = true;
+    bool needsRedraw = true;
 
     while (running) {
         droppedBatch.clear();
+
         SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            ImGui_ImplSDL3_ProcessEvent(&event);
-            if (event.type == SDL_EVENT_QUIT) {
-                running = false;
+        const int waitTimeoutMs = app.isParsing() ? 16 : 100;
+        if (SDL_WaitEventTimeout(&event, waitTimeoutMs)) {
+            if (handleEvent(event, window, running, droppedBatch)) {
+                needsRedraw = true;
             }
-            if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
-                event.window.windowID == SDL_GetWindowID(window)) {
-                running = false;
-            }
-            if (event.type == SDL_EVENT_DROP_FILE &&
-                event.drop.data != nullptr) {
-                droppedBatch.emplace_back(event.drop.data);
+            while (SDL_PollEvent(&event)) {
+                if (handleEvent(event, window, running, droppedBatch)) {
+                    needsRedraw = true;
+                }
             }
         }
 
         if (!droppedBatch.empty()) {
             app.setFilePaths(droppedBatch);
             app.startParsing(droppedBatch);
+            needsRedraw = true;
         }
+
+        if (app.isParsing() || app.hasPendingUpdates() || io.WantCaptureMouse ||
+            io.WantTextInput) {
+            needsRedraw = true;
+        }
+
+        if (!running) {
+            break;
+        }
+
+        if (!needsRedraw) {
+            continue;
+        }
+        needsRedraw = false;
 
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();

@@ -54,13 +54,13 @@ public:
     AppGui& operator=(AppGui&&) = delete;
 
     void renderFrame();
-
     void pollWorkerBatches();
-
     void startParsing(const std::vector<fs::path>& paths);
     void cancelParsing();
     void setFilePaths(const std::vector<fs::path>& paths);
     void sortMobStats();
+    bool isParsing() const noexcept;
+    bool hasPendingUpdates() const;
 
 private:
     void renderKillsTab();
@@ -70,6 +70,7 @@ private:
 
     GuiSortColumn _sortColumn{GuiSortColumn::Kills};
     bool _sortAscending{false};
+    bool _dialogOpen{false};
 
     std::vector<fs::path> _filePaths;
     char _pathInputBuf[512]{};
@@ -78,13 +79,11 @@ private:
     int _fromMonth{12}, _fromDay{3}, _fromHour{0}, _fromMin{0};
     int _toMonth{12}, _toDay{3}, _toHour{23}, _toMin{59};
 
-    // exp
     std::vector<KillEvent> _allEvents;
     std::vector<MobStats> _mobStats;
     std::size_t _totalKills{0};
     std::uint64_t _totalExp{0};
 
-    // dps
     std::vector<DamageEvent> _allDamageEvents;
     std::vector<DpsTargetGroup> _dpsTargets;
     bool _dpsTodayOnly{false};
@@ -96,7 +95,7 @@ private:
     std::size_t _filesDone{0};
     std::size_t _filesTotal{0};
 
-    std::mutex _queMut;
+    mutable std::mutex _queMut;
     std::queue<ParsedBatch> _batchQueue;
     std::thread _workerThread;
 };
